@@ -5,7 +5,6 @@
  */
 package io.github.fnyoat.qqkuchiguse
 
-import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.Dialog
 import android.content.Context
@@ -22,7 +21,6 @@ import android.view.View
 import android.view.Window
 import android.view.WindowInsets
 import android.view.WindowManager
-import android.widget.Button
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.Switch
@@ -447,116 +445,208 @@ object FloatController {
         }
     }
 
+    /**
+     * 构建 M3 风格的悬浮面板。
+     *
+     * 面板跑在 QQ 进程里（Xposed 注入），模块的 R.color 资源 ID 在 QQ 的 Resources 里可能被
+     * 重映射成 drawable，`context.getColor(R.color.xxx)` 会抛 Resources$NotFoundException 崩 QQ。
+     * 所以这里用硬编码的 M3 baseline 色板并跟随系统深浅模式，不读模块资源。
+     *
+     * 结构：大标题 + 当前会话 + 两张分组卡片（全局 / 当前会话），底部是「暂时隐藏」和齿轮。
+     */
     private fun buildPanel(
         context: Context, cfg: KuchiguseConfig, sessionKey: String?,
     ): View {
         val density = context.resources.displayMetrics.density
         fun dp(v: Int) = (v * density).toInt()
-        val isNight = (context.resources.configuration.uiMode and android.content.res.Configuration.UI_MODE_NIGHT_MASK) == android.content.res.Configuration.UI_MODE_NIGHT_YES
+        // 和设置页共用同一份色板：主题色在设置里改完，下次打开面板就是新颜色。
+        // 面板画在 QQ 进程里，直接读那里的配置缓存即可。
+        val palette = io.github.fnyoat.qqkuchiguse.ui.M3Colors.of(context)
+        val surface = palette.surface
+        val onSurface = palette.onSurface
+        val onSurfaceVariant = palette.onSurfaceVariant
+        val containerHigh = palette.surfaceContainerHigh
+        val primary = palette.primary
+        val onPrimary = palette.onPrimary
+        val secondaryContainer = palette.secondaryContainer
+        val onSecondaryContainer = palette.onSecondaryContainer
+        val outline = palette.outline
 
-        val bgColor = if (isNight) 0xFF1F2124.toInt() else 0xFFF7F8FA.toInt()
-        val borderColor = if (isNight) 0xFF33363B.toInt() else 0xFFE8EAEF.toInt()
-        val titleColor = if (isNight) 0xFFF2F3F5.toInt() else 0xFF1A1A1A.toInt()
-        val textColor = if (isNight) 0xFFE6E7E9.toInt() else 0xFF212121.toInt()
-        val hintColor = if (isNight) 0xFF9AA0A8.toInt() else 0xFF9AA0A8.toInt()
-        val rowBg = if (isNight) 0xFF2A2D31.toInt() else 0xFFFFFFFF.toInt()
-        val onColor = 0xFF34C759.toInt(); val offColor = 0xFFFF3B30.toInt()
+        fun d(color: Int, radius: Int) = GradientDrawable().apply {
+            shape = GradientDrawable.RECTANGLE
+            cornerRadius = dp(radius).toFloat()
+            setColor(color)
+        }
 
         val root = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL; setPadding(dp(20), dp(18), dp(20), dp(14))
-            setBackgroundDrawable(GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(18).toFloat(); setColor(bgColor); setStroke(dp(1), borderColor) })
-            elevation = dp(12).toFloat()
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(20), dp(20), dp(16))
+            background = d(containerHigh, 28)
+            elevation = dp(6).toFloat()
         }
-        root.minimumWidth = dp(280)
+        root.minimumWidth = dp(300)
 
-        // 标题行：左边标题，右边一个小齿轮。齿轮用来打开完整设置页 —— 从 QQ 进程
-        // 里拉起，配置因此读写的是 QQ 自己的目录，不需要任何权限。
+        // 顶部组：标题一行，会话名/说明一行，右上是齿轮（打开完整设置页）。
         val titleRow = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) }
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+        }
+        val titleCol = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         // hideSessionNumber 只藏标题里的号码：好友 QQ 号和群号一样都不显示。
         // key 本身照常传下去给开关和名单用，所以判定不受影响，名单里写的还是号码。
         val showKey = sessionKey != null && !cfg.hideSessionNumber
-        val title = TextView(context).apply { text = if (showKey) "Kuchiguse · $sessionKey" else "Kuchiguse"; setTextColor(titleColor); textSize = 17f; setTypeface(null, android.graphics.Typeface.BOLD); layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-        titleRow.addView(title)
-        titleRow.addView(buildGearButton(context, titleColor, density))
-        root.addView(titleRow)
+        titleCol.addView(TextView(context).apply {
+            text = "qqkuchiguse"
+            setTextColor(onSurface)
+            textSize = 22f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+        })
+        titleCol.addView(TextView(context).apply {
+            text = if (sessionKey == null) "尚未进入会话"
+            else if (showKey) "当前会话：$sessionKey" else "当前会话：未显示号码"
+            setTextColor(onSurfaceVariant)
+            textSize = 12f
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) }
+        })
+        titleRow.addView(titleCol)
+        titleRow.addView(buildGearButton(context, primary, density))
+        root.addView(titleRow, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(12) })
 
-        fun toast(msg: String) { try { android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show() } catch (_: Throwable) {} }
-
-        fun sectionLabel(label: String) = TextView(context).apply { setText(label); setTextColor(hintColor); textSize = 12f; setPadding(dp(14), dp(8), dp(14), dp(2)); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT) }
-
-    /**
-     * 会话开关的标题跟着「当前会话属于哪一类 + 那一类生效哪份名单」走，比如在群聊里、
-     * 群聊白名单生效时就叫「加入群聊白名单」。开关自己在讲它动的是哪一份名单。
-     */
-    fun sessionSwitchLabel(c: KuchiguseConfig, isGroup: Boolean): String {
-        val which = if (isGroup) "群聊" else "单聊"
-        val kind = if (c.listModeFor(isGroup) == ListMode.WHITELIST) "白名单" else "黑名单"
-        return "加入$which$kind"
-    }
-
-    /**
-     * 会话开关的说明行：这个开关只管「在不在生效的那份名单里」，顺带说清两个位置分别
-     * 会让本会话怎样，所以用户拨之前就知道结果，不用自己去推。
-     */
-    fun sessionHint(c: KuchiguseConfig, key: String?, isGroup: Boolean): String {
-        if (key == null) return "尚未进入会话"
-        val which = if (isGroup) "群聊" else "单聊"
-        return if (c.listModeFor(isGroup) == ListMode.WHITELIST) {
-            if (c.sessionListed(key, isGroup)) "在${which}白名单里：生效"
-            else "不在${which}白名单里：不生效"
-        } else {
-            if (c.sessionListed(key, isGroup)) "在${which}黑名单里：不生效"
-            else "不在${which}黑名单里：生效"
+        fun toast(msg: String) {
+            try { android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show() } catch (_: Throwable) {}
         }
-    }
 
+        fun sectionLabel(label: String) = TextView(context).apply {
+            setText(label)
+            setTextColor(primary)
+            textSize = 12f
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(dp(4), dp(10), dp(4), dp(6))
+        }
+
+        /**
+         * 会话开关的标题跟着「当前会话属于哪一类 + 那一类生效哪份名单」走，比如在群聊里、
+         * 群聊白名单生效时就叫「加入群聊白名单」。开关自己在讲它动的是哪一份名单。
+         */
+        fun sessionSwitchLabel(c: KuchiguseConfig, isGroup: Boolean): String {
+            val which = if (isGroup) "群聊" else "单聊"
+            val kind = if (c.listModeFor(isGroup) == ListMode.WHITELIST) "白名单" else "黑名单"
+            return "加入$which$kind"
+        }
+
+        /**
+         * 会话开关的说明行：这个开关只管「在不在生效的那份名单里」，顺带说清两个位置分别
+         * 会让本会话怎样，所以用户拨之前就知道结果，不用自己去推。
+         */
+        fun sessionHint(c: KuchiguseConfig, key: String?, isGroup: Boolean): String {
+            if (key == null) return "尚未进入会话"
+            val which = if (isGroup) "群聊" else "单聊"
+            return if (c.listModeFor(isGroup) == ListMode.WHITELIST) {
+                if (c.sessionListed(key, isGroup)) "在${which}白名单里：生效"
+                else "不在${which}白名单里：不生效"
+            } else {
+                if (c.sessionListed(key, isGroup)) "在${which}黑名单里：不生效"
+                else "不在${which}黑名单里：生效"
+            }
+        }
+
+        /** M3 list item + 开关：整行可点，点哪儿都切换。 */
         fun toggleRow(label: String, hint: String?, initial: Boolean, onChange: (Boolean) -> Boolean): View {
-            val row = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL; setPadding(dp(14), dp(10), dp(12), dp(10)); setBackgroundDrawable(GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(12).toFloat(); setColor(rowBg) }); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } }
-            val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL; layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f) }
-            val tv = TextView(context).apply { text = label; setTextColor(textColor); textSize = 15f }
-            val sw = Switch(context).apply { isChecked = initial; layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.WRAP_CONTENT, dp(30)) }
-            val thumbSize = dp(24); val trackW = dp(48); val trackH = dp(28)
-            fun thumbDrawable(c: Int) = GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(c); setSize(thumbSize, thumbSize) }
-            fun trackDrawable(c: Int) = GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(14).toFloat(); setColor((c and 0x00FFFFFF) or (0x66000000.toInt())); setSize(trackW, trackH) }
-            sw.setThumbDrawable(android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_checked), thumbDrawable(onColor)); addState(intArrayOf(), thumbDrawable(offColor)) })
-            sw.setTrackDrawable(android.graphics.drawable.StateListDrawable().apply { addState(intArrayOf(android.R.attr.state_checked), trackDrawable(onColor)); addState(intArrayOf(), trackDrawable(offColor)) })
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(dp(8), dp(8), dp(8), dp(8))
+                isClickable = true
+                isFocusable = true
+            }
+            val col = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            }
+            col.addView(TextView(context).apply { text = label; setTextColor(onSurface); textSize = 15f })
+            if (hint != null) col.addView(TextView(context).apply { text = hint; setTextColor(onSurfaceVariant); textSize = 12f })
+            // 复用设置页那套自绘开关：ROM 的 Switch 会因 tint 覆盖把轨道/滑块画没。
+            val sw = SimpleSwitchView(context, primary, onPrimary, outline, trackOff = surface, density = density).apply {
+                isChecked = initial
+                isClickable = false
+                isFocusable = false
+            }
             var reverting = false
-            sw.setOnCheckedChangeListener { _, checked -> if (reverting) return@setOnCheckedChangeListener; if (!onChange(checked)) { reverting = true; sw.isChecked = initial; reverting = false } }
-            col.addView(tv)
-            if (hint != null) col.addView(TextView(context).apply { text = hint; setTextColor(hintColor); textSize = 12f })
-            row.addView(col); row.addView(sw); return row
+            row.setOnClickListener {
+                if (reverting) return@setOnClickListener
+                val next = !sw.isChecked
+                sw.isChecked = next
+                if (!onChange(next)) {
+                    reverting = true
+                    sw.isChecked = initial
+                    reverting = false
+                }
+            }
+            row.addView(col)
+            row.addView(sw)
+            return row
+        }
+
+        /** 一张低层容器卡片，用来装一组 list item。 */
+        fun groupCard(vararg rows: View): LinearLayout = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            background = d(surface, 16)
+            setPadding(dp(8), dp(4), dp(8), dp(4))
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(2) }
+            rows.forEach { addView(it, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)) }
         }
 
         root.addView(sectionLabel("全局"))
-        root.addView(toggleRow("模块总开关", "关闭后所有会话都停用，配置不会被改动", cfg.enabled) { checked ->
-            val ok = setFieldLocal(context, "enabled", checked)
-            if (ok) refreshBallColor() else toast("写入失败"); ok
-        })
+        root.addView(groupCard(
+            toggleRow("模块总开关", "关闭后所有会话都停用，配置不会被改动", cfg.enabled) { checked ->
+                val ok = setFieldLocal(context, "enabled", checked)
+                if (ok) refreshBallColor() else toast("写入失败")
+                ok
+            },
+        ))
+
         root.addView(sectionLabel("当前会话"))
         val isGroup = currentIsGroup()
         val sessionRow = when (sessionKey) {
             null -> TextView(context).apply {
                 text = "${sessionSwitchLabel(cfg, isGroup)}\n（请先进入会话）"
-                setTextColor(hintColor); textSize = 15f; gravity = Gravity.CENTER
+                setTextColor(onSurfaceVariant)
+                textSize = 15f
+                gravity = Gravity.CENTER
                 setPadding(dp(14), dp(20), dp(14), dp(20))
-                setBackgroundDrawable(GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(12).toFloat(); setColor(rowBg) })
-                layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) }
+                background = d(surface, 12)
             }
             else -> toggleRow(sessionSwitchLabel(cfg, isGroup), sessionHint(cfg, sessionKey, isGroup), cfg.sessionListed(sessionKey, isGroup)) { checked ->
                 val ok = setSessionLocal(context, sessionKey, isGroup, checked)
-                if (ok) refreshBallColor() else toast("写入失败"); ok
+                if (ok) refreshBallColor() else toast("写入失败")
+                ok
             }
         }
-        root.addView(sessionRow)
+        root.addView(groupCard(sessionRow))
 
-        // 暂时隐藏按钮。橙色，不按 mTempHidden 分色：隐藏时球已 detach，这个按钮压根没人
-        // 看得见，那个「显示悬浮球」的绿色分支是死代码。
-        val tempHideBtn = Button(context).apply { text = if (mTempHidden) "显示悬浮球" else "暂时隐藏悬浮球"; setTextColor(0xFFFFFFFF.toInt()); textSize = 15f; gravity = Gravity.CENTER; setPadding(0, dp(12), 0, dp(12)); setBackgroundDrawable(GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(12).toFloat(); setColor(0xFFFF9500.toInt()) }); layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { bottomMargin = dp(8) } }
-        tempHideBtn.setOnClickListener { mTempHidden = !mTempHidden; tempHideBtn.text = if (mTempHidden) "显示悬浮球" else "暂时隐藏悬浮球"; tempHideBtn.setBackgroundDrawable(GradientDrawable().apply { shape = GradientDrawable.RECTANGLE; cornerRadius = dp(12).toFloat(); setColor(0xFFFF9500.toInt()) }); if (mTempHidden) detach() else attachIfNeeded(context) }
+        // 暂时隐藏按钮：填充主色胶囊。不按 mTempHidden 分色：隐藏时球已 detach，这个按钮
+        // 压根没人看得见，那个「显示悬浮球」的分支是死代码。
+        val tempHideBtn = TextView(context).apply {
+            setText(if (mTempHidden) "显示悬浮球" else "暂时隐藏悬浮球")
+            setTextColor(onPrimary)
+            textSize = 14f
+            gravity = Gravity.CENTER
+            setTypeface(null, android.graphics.Typeface.BOLD)
+            setPadding(0, dp(12), 0, dp(12))
+            background = d(primary, 100)
+            layoutParams = LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT).apply { topMargin = dp(16) }
+            isClickable = true
+            isFocusable = true
+            setOnClickListener {
+                mTempHidden = !mTempHidden
+                text = if (mTempHidden) "显示悬浮球" else "暂时隐藏悬浮球"
+                if (mTempHidden) detach() else attachIfNeeded(context)
+            }
+        }
         root.addView(tempHideBtn)
 
         // 「立刻重载配置」不在这里了：它只会改 QQ 进程内的缓存，而缓存本来就是同一个
@@ -586,45 +676,167 @@ object FloatController {
         contentDescription = "完整设置"
         setOnClickListener {
             val host = currentPanelActivity()
-            try {
-                // 先收面板：它是 window 级浮层，不收会盖在新设置页上面。
-                closeDialog()
-                val ctx = host
-                if (ctx == null) {
-                    Log.w(TAG, "open settings: no host activity to start from")
-                    return@setOnClickListener
-                }
-                Log.i(TAG, "open settings: starting SettingsActivity from ${ctx.javaClass.name}")
-                // 必须显式写模块包名：`Intent(ctx, SettingsActivity::class.java)` 给的是
-                // 相对类名，系统会拿当前包（QQ）去解析，解析不到就 START_ABORTED
-                // （logcat: aInfo is null / result code=-92），表现就是点了完全没反应。
-                // 包名写 QQ、类名写我们：这样 ActProxy 的 getActivityInfo 代理会被命中，
-                // 返回伪造的 ActivityInfo，系统才认得这个组件。写模块包名则查不到，
-                // MIUI 也会当成跨包启动拦掉。
-                ctx.startActivity(
-                    android.content.Intent()
-                        .setClassName(
-                            ConfigBridge.HOST_PACKAGE,
-                            SettingsActivity::class.java.name,
-                        )
-                        .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
-                )
-            } catch (t: Throwable) {
-                Log.e(TAG, "open settings failed", t)
-                try {
-                    android.widget.Toast.makeText(context, "打不开设置页", android.widget.Toast.LENGTH_SHORT).show()
-                } catch (_: Throwable) {}
-            }
+            // 先收面板：它是 window 级浮层，不收会盖在新设置页上面。
+            closeDialog()
+            Log.i(TAG, "open settings: host=${host?.javaClass?.name}")
+            openSettingsPage(context, host)
         }
     }
 
+    /** 打不开设置页时的统一提示：说清最常见的原因，别让用户以为按钮坏了。 */
+    private fun toastOpenSettingsFailed(context: Context) {
+        try {
+            android.widget.Toast.makeText(
+                context,
+                "打不开设置页：请在 LSPosed 里启用 qqkuchiguse 并勾选 QQ，然后重启 QQ",
+                android.widget.Toast.LENGTH_LONG,
+            ).show()
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * 悬浮面板里的自绘开关（M3 外观，不做动画）。
+     *
+     * 用 [View] 而不是 [Switch]：MIUI 会按自己的 tint 重新着色轨道/滑块，面板上经常整块画不出来。
+     * 尺寸与设置页的 M3SwitchView 一致（轨道 52×32dp、滑块 24dp）。
+     */
+    private class SimpleSwitchView(
+        context: Context,
+        private val trackOn: Int,
+        private val thumbOn: Int,
+        private val outline: Int,
+        private val trackOff: Int,
+        private val density: Float,
+    ) : View(context) {
+
+        private val trackPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.FILL
+        }
+        private val strokePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeWidth = 2f * density
+        }
+        private val thumbPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.FILL
+        }
+        private val haloPaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.FILL
+            color = (outline and 0x00FFFFFF) or 0x1F000000
+        }
+
+        var isChecked: Boolean = false
+            set(value) {
+                if (field == value) return
+                field = value
+                invalidate()
+            }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            setMeasuredDimension(
+                resolveSize((50f * density).toInt(), widthMeasureSpec),
+                resolveSize((32f * density).toInt(), heightMeasureSpec),
+            )
+        }
+
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            val d = density
+            // 与设置页 M3SwitchView 一致：比 M3 默认小 20%。
+            val trackW = 42f * d
+            val trackH = 26f * d
+            val left = (width - trackW) / 2f
+            val top = (height - trackH) / 2f
+            val right = left + trackW
+            val bottom = top + trackH
+            val radius = trackH / 2f
+
+            trackPaint.color = if (isChecked) trackOn else trackOff
+            canvas.drawRoundRect(left, top, right, bottom, radius, radius, trackPaint)
+            if (!isChecked) {
+                val inset = strokePaint.strokeWidth / 2f
+                strokePaint.color = outline
+                canvas.drawRoundRect(
+                    left + inset, top + inset, right - inset, bottom - inset,
+                    radius - inset, radius - inset, strokePaint,
+                )
+            }
+
+            val thumbD = 20f * d
+            val pad = 3f * d
+            val cx = if (isChecked) right - pad - thumbD / 2f else left + pad + thumbD / 2f
+            val cy = height / 2f
+            if (!isChecked) canvas.drawCircle(cx, cy, thumbD / 2f + 2f * d, haloPaint)
+            thumbPaint.color = if (isChecked) thumbOn else outline
+            canvas.drawCircle(cx, cy, thumbD / 2f, thumbPaint)
+        }
+    }
+
+    /**
+     * 面板内的齿轮：直接在 QQ 进程里拉起设置页。
+     *
+     * 已经身处 QQ 进程，`startActivity` 的壳替换 hook 在本进程内生效，一次就能成功；
+     * 失败时把 QQ 拉回前台再重试几次。
+     */
+    private fun openSettingsPage(context: Context, activity: Activity?) {
+        fun launch(): Boolean = try {
+            val host = activity ?: currentPanelActivity()
+            host?.startActivity(
+                android.content.Intent()
+                    .setClassName(ConfigBridge.HOST_PACKAGE, SettingsActivity::class.java.name)
+                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+            host != null
+        } catch (t: Throwable) {
+            Log.w(TAG, "open settings: direct launch failed: ${t.message}")
+            false
+        }
+
+        if (launch()) return
+        try {
+            val ctx = activity ?: currentPanelActivity()
+            ctx?.packageManager?.getLaunchIntentForPackage(ConfigBridge.HOST_PACKAGE)?.let {
+                ctx.startActivity(it.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+            }
+        } catch (t: Throwable) {
+            Log.w(TAG, "open settings: bring QQ to front failed", t)
+        }
+        var attempt = 0
+        val retry = object : Runnable {
+            override fun run() {
+                attempt++
+                if (launch()) return
+                if (attempt >= 6) {
+                    toastOpenSettingsFailed(context)
+                    return
+                }
+                mMainHandler.postDelayed(this, 500)
+            }
+        }
+        mMainHandler.postDelayed(retry, 400)
+    }
+
+    /**
+     * 悬浮球的圆形图标。
+     *
+     * 复用同一个 `GradientDrawable` 实例，只改颜色：原来每次刷新都 new 一个再塞给 ImageView，
+     * 而面板开着时这条路径每 500ms 就要跑一次，一次会话下来能丢掉几百个 Drawable。
+     */
+    private var ballDrawable: android.graphics.drawable.GradientDrawable? = null
+
     private fun roundIconDrawable(alpha: Float, active: Boolean): android.graphics.drawable.Drawable {
-        // 只换色相，不换不透明度：红绿都保持 floatAlpha 的玻璃感，否则一切到
-        // 红色就变成实心圆，看起来像换了另一个控件。
         val color: Long = if (active) 0xFF34C759L else 0xFFFF3B30L
         val a = (255 * alpha.coerceIn(0f, 1f)).toInt() shl 24
         val circleColor = ((color and 0x00FFFFFFL) or a.toLong()).toInt()
-        return GradientDrawable().apply { shape = GradientDrawable.OVAL; setColor(circleColor) }
+        val d = ballDrawable ?: android.graphics.drawable.GradientDrawable().apply {
+            shape = android.graphics.drawable.GradientDrawable.OVAL
+            ballDrawable = this
+        }
+        if (d.color?.defaultColor != circleColor) {
+            d.setColor(circleColor)
+            // 同一个实例再 setImageDrawable 不一定触发重绘，颜色变了要显式 invalidate。
+            mIcon?.invalidate()
+        }
+        return d
     }
 
     /** 反射 ActivityThread.mActivities 获取当前顶层未暂停 Activity。 */

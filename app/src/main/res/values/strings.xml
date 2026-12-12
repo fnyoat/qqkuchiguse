@@ -10,6 +10,54 @@
 
     <string name="general_section">通用</string>
     <string name="enable_module">功能总开关</string>
+
+    <string name="nav_back">返回</string>
+    <string name="nav_index_title">设置</string>
+    <string name="nav_page_tester">实时检测器</string>
+    <string name="nav_page_general">通用与概率</string>
+    <string name="nav_page_affix">口癖与替换</string>
+    <string name="nav_page_image">图片与表情</string>
+    <string name="nav_page_session">会话作用域</string>
+    <string name="nav_page_ignore">忽略与高级</string>
+    <string name="nav_page_float">悬浮球</string>
+    <string name="nav_page_stats">统计</string>
+    <string name="nav_page_theme">主题配色</string>
+    <string name="nav_page_config">配置</string>
+    <string name="nav_page_about">关于</string>
+    <string name="nav_index_subtitle">选择要调整的分类。</string>
+
+    <!-- Material You 版设置页 -->
+    <string name="ui_app_name">qqkuchiguse</string>
+    <string name="ui_enabled_summary_on">正在处理发出的消息</string>
+    <string name="ui_enabled_summary_off">已停用，消息原样发出</string>
+    <string name="ui_category_subtitle">%1$d 项设置</string>
+    <string name="ui_tester_hint">输入一段消息，即时预览会被处理成什么样。</string>
+    <string name="ui_saved_icon">已保存</string>
+    <string name="ui_add_affix">添加口癖</string>
+    <string name="ui_add_replacement">添加替换</string>
+    <string name="ui_add_caption_base">添加底句</string>
+    <string name="ui_reset_confirm">删除配置文件，将所有设置恢复为默认值。</string>
+    <string name="ui_reset_done">已重置为默认值</string>
+    <string name="ui_reload_done">已重新读取：%1$s</string>
+    <string name="ui_reload_enabled">启用中</string>
+    <string name="ui_reload_disabled">已停用</string>
+    <string name="ui_open_settings">完整设置</string>
+    <string name="ui_hide_ball">暂时隐藏悬浮球</string>
+    <string name="ui_show_ball">显示悬浮球</string>
+    <string name="ui_not_in_session">尚未进入会话</string>
+    <string name="ui_session_label">当前会话</string>
+    <string name="ui_global_section">全局</string>
+    <string name="ui_session_section">当前会话</string>
+    <string name="ui_affix_summary">口癖</string>
+    <string name="ui_done">完成</string>
+    <string name="ui_hour_today">今日</string>
+    <string name="ui_hour_week">近 7 日平均</string>
+    <string name="ui_caption_affix_private">这一类自己的口癖表，与主表独立。</string>
+    <string name="ui_empty_hint">还没有内容。</string>
+    <string name="ui_group_message">消息处理</string>
+    <string name="ui_group_scope">范围与高级</string>
+    <string name="ui_group_app">应用</string>
+
     <string name="scope_label">口癖抽签范围</string>
     <string name="scope_sentence">逐句抽签（每句各抽一次）</string>
     <string name="scope_whole">整条只抽一次（每句都用它）</string>
@@ -37,6 +85,8 @@
     <string name="about_dialog_title">关于 qqkuchiguse</string>
     <string name="about_version_line">版本 %1$s</string>
     <string name="about_dialog_message">给发出的 QQ 消息自动追加口癖。\n\n永久开源，本插件不联网。</string>
+    <string name="about_license_title">开源许可证</string>
+    <string name="about_license_body">MPL-2.0。允许自由使用、修改与再分发，但修改后的源代码必须同样以 MPL-2.0 提供。</string>
     <string name="float_style_label">悬浮球样式</string>
     <string name="float_style_size_hint">直径，单位 dp，默认 20。</string>
     <string name="float_style_alpha_hint">不透明度，0 透明 1 不透明，默认 0.5。</string>
@@ -96,7 +146,9 @@
     <string name="affix_space_latin_latin_hint">英文接英文时留一个空格，只在口癖接缝生效。</string>
     <string name="affix_space_neither_hint">汉字接汉字、或有一边是标点时，任何档位都不补空格。</string>
     <string name="bot_chinese_period_label">人机</string>
-    <string name="bot_chinese_period_hint">整条消息末尾没有标点时补一个中文句号。</string>
+    <string name="bot_chinese_period_hint">整条消息末尾没有标点时补一个句号。</string>
+    <string name="bot_period_label">句号</string>
+    <string name="bot_period_hint">末尾补的标点。留空用默认的「。」，可改成别的（如「～」）。</string>
     <string name="affix_tail_tilde_label">句尾加波浪号</string>
     <string name="affix_tail_tilde_hint">给最后一句的口癖后补“~”。“人机”功能开启时本功能不生效。</string>
     <string name="line_ends_sentence_label">下一行算句尾</string>
@@ -113,7 +165,7 @@
     <string name="weight_of">权重 %1$d</string>
     <string name="affix_share">≈%1$s</string>
 
-    <string name="replace_section">替换列表</string>
+    <string name="replace_section">替换</string>
     <string name="replace_note">对每个句子按顺序执行替换。</string>
     <string name="replace_empty">还没有配置替换。</string>
     <string name="add_replacement">添加替换</string>
@@ -124,8 +176,12 @@
 
     <string name="ignore_note">URL、纯 emoji 组成的句子保持原样；疑似密钥或口令的内容不动。</string>
     <string name="ignore_url">链接不加口癖</string>
+    <string name="ignore_ipv4">IPv4 地址不加口癖</string>
+    <string name="ignore_ipv4_hint">四段数字（192.168.1.1）当作链接保护。关掉后四段版本号（如 2024.12.8.1）不会被误判为链接。</string>
     <string name="ignore_emoji">忽略 emoji</string>
     <string name="ignore_random">密钥/口令不加口癖</string>
+    <string name="ignore_command">忽略 @ 命令消息</string>
+    <string name="ignore_command_hint">消息里出现 @某人/、@某人 /（中间可以有空格）或 @/ 就整条忽略；@ 后面不带斜杠的照常处理。</string>
 
     <string name="image_desc_section">图片与表情的外显</string>
     <string name="image_desc_affix_hint">图片、表情、表情泡泡在聊天列表里那句字是 QQ 自己的（图片是「[图片]」，表情是「[表情]」，跟 QQ 语言一致）。开了之后把抽中的口癖塞进那对括号里（成对的括号才塞，凑不齐就照原样接在后面），不会覆盖你自己写过的说明。下面四类各选一档：跟主表一样、用公共口癖表、随机底句，或单独关掉。概率、名单、屏蔽词都照常管用。</string>
@@ -135,8 +191,33 @@
     <string name="caption_base_empty">还没加文案，关着的话就用 QQ 那句。</string>
     <string name="block_section">禁用关键词</string>
     <string name="block_hint">每行一个。命中任一关键词的消息不处理。</string>
+    <string name="strong_ignore_label">强忽略：仅处理带中文的句子</string>
+    <string name="strong_ignore_hint">打开后只有包含汉字的句子才处理，纯英文/纯数字/无中文的句子一律不加口癖。</string>
+    <string name="suffix_block_label">后缀禁用关键词</string>
+    <string name="suffix_block_hint">每行一个。命中任一关键词作为**结尾**的句子只禁加**后缀**（前缀照加）。</string>
 
     <string name="float_enable">在聊天界面显示悬浮球</string>
+
+    <string name="stats_enable">启用统计</string>
+    <string name="stats_hourly_enable">启用时段频率统计</string>
+    <string name="stats_view_mode">统计范围</string>
+    <string name="stats_hourly_distribution">时段分布</string>
+    <string name="stats_hourly_hint">关闭后不记录/显示时段分布和每日频率图，消息计数与日历保留。</string>
+    <string name="stats_clear">清除统计</string>
+    <string name="stats_clear_confirm">确定清除全部统计？此操作不可撤销。</string>
+    <string name="stats_cleared">统计已清除</string>
+    <string name="stats_today">今天</string>
+    <string name="stats_week">近7天</string>
+    <string name="stats_month">近30天</string>
+    <string name="stats_total">总历史</string>
+    <string name="stats_messages">消息</string>
+    <string name="stats_prefixes">前缀</string>
+    <string name="stats_suffixes">后缀</string>
+    <string name="stats_replacements">替换</string>
+    <string name="stats_today_hour_label">今日时段</string>
+    <string name="stats_week_hour_label">近7日时段</string>
+    <string name="stats_week_daily_label">近7日每日时段平均频率</string>
+    <string name="stats_week_overview">7天总览</string>
 
     <string name="reload_config_label">重新读取配置</string>
     <string name="save">保存</string>
@@ -150,6 +231,21 @@
     <string name="debug_body">这个应用没有配置界面，请不要在这里找设置。\n\n配置页跑在 QQ 进程里：这个应用被 Xposed 注入 QQ 后，QQ 内的悬浮球菜单里的齿轮按钮才会打开设置页。独立启动本应用时进程里没有 QQ，也没有 QQ 的资源，设置页无法显示，所以这里只做说明。\n\n怎么用\n1. 在 LSPosed 里启用本模块，作用域只勾 QQ。\n2. 重启 QQ（必须完全结束进程，配置在进程启动时读取）。\n3. 打开 QQ 的聊天界面，点悬浮球，再点齿轮图标。\n\n齿轮点了没反应或闪退，按顺序排查\n· 模块是否启用、作用域是否包含 QQ；改完必须重启 QQ。\n· QQ 是否被 HMA 之类的隐藏框架屏蔽，导致 QQ 读不到配置。\n· 抓日志看原因：adb logcat -s QQKuchiguse.ActProxy:V KuchiguseEntry:V\n  资源注入失败会出现 Resources$NotFoundException，取不到模块 APK 会出现 module apk path not found。</string>
     <string name="debug_version_line">module: %1$s</string>
     <string name="debug_qq_line">QQ: %1$s</string>
+    <string name="debug_open_settings">打开 QQ 内模块设置</string>
+    <string name="debug_open_settings_hint">直接打开 QQ 进程内的模块设置页；QQ 没在运行时会先把它拉起来。</string>
+    <string name="show_launcher_icon">显示桌面图标</string>
+    <string name="show_launcher_icon_hint">关掉后从桌面和应用列表隐藏本模块图标，可再到 LSPosed 里把它打开。</string>
+
+    <string name="about_export">导出配置</string>
+    <string name="about_import">导入配置</string>
+    <string name="about_config_path_title">配置文件位置</string>
+    <string name="about_config_path_copy">复制路径</string>
+    <string name="about_config_path_copied">路径已复制到剪贴板</string>
+    <string name="export_done">已导出到：%1$s</string>
+    <string name="export_failed">导出失败</string>
+    <string name="import_ok">导入成功</string>
+    <string name="import_failed">导入失败</string>
+
     <string name="image_desc_master_label">给图片和表情加口癖</string>
     <string name="caption_kind_picture">图片</string>
     <string name="caption_kind_animated">动画表情</string>
@@ -169,4 +265,15 @@
     <string name="show_list">点开</string>
     <string name="caption_kind_affix_note">用下面那张公共口癖表（选了这一档的四类共用同一张）。</string>
     <string name="caption_base_fallback">留空：不换底句，还是 QQ 那句，只按这一类的口癖接上去。</string>
+    <!-- 主题配色页 -->
+    <string name="theme_section_title">主题色</string>
+    <string name="theme_section_hint">整套界面的主色由这里决定：设置页、悬浮面板、开关都会跟着变。</string>
+    <string name="theme_custom_title">自定义颜色</string>
+    <string name="theme_custom_hint">输入 #RRGGBB</string>
+    <string name="theme_preview_invalid">输入 #RRGGBB 查看预览</string>
+    <string name="theme_apply">应用颜色</string>
+    <string name="theme_reset">恢复默认粉色</string>
+    <string name="theme_invalid">颜色格式不对，应为 #RRGGBB</string>
+    <string name="theme_applied">已应用主题色</string>
+
 </resources>

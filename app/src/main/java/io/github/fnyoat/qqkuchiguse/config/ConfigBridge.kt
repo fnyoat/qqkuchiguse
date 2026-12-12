@@ -24,6 +24,20 @@ object ConfigBridge {
 
     const val HOST_PACKAGE = "com.tencent.mobileqq"
 
+    /** 本模块自己的包名（桌面说明页进程）。 */
+    const val MODULE_PACKAGE = "io.github.fnyoat.qqkuchiguse"
+
+    /**
+     * 桌面说明页 -> QQ 进程：请求打开设置页。
+     *
+     * 走 QQ 自己的 `com.tencent.mobileqq.activity.JumpActivity`：
+     * 组件确实存在于 QQ 清单里，system_server 不会拒绝；QQ 进程里再把这条 Intent 拦下来，
+     * 用 PM 代理拉起我们的设置页。QQ 没在跑时，启动 JumpActivity 本身就会把它冷启动。
+     */
+    const val JUMP_EXTRA_CMD = "qqkuchiguse_jump_action_cmd"
+    const val JUMP_CMD_OPEN_SETTINGS = "io.github.fnyoat.qqkuchiguse.OPEN_SETTINGS"
+    const val JUMP_ACTIVITY = "com.tencent.mobileqq.activity.JumpActivity"
+
     /**
      * 名单页的类名。放在这里而不是 modern 的 ActProxy 里：设置页在 main 里，
      * 旧版 QQ 那条路没有 ActProxy，不能让 main 引用只在 modern 里的符号。
@@ -99,11 +113,40 @@ object ConfigBridge {
      * 查不出来。所以必须把「还没配置过（默认值是对的）」和「读不到（默认值是骗人）」分开。
      */
     sealed interface Load {
-        data class Ok(val cfg: KuchiguseConfig) : Load
+        data class Ok(
+            val cfg: KuchiguseConfig,
+            /** 读盘时的文件大小 / 修改时间，给 [needsReload] 比。 */
+            val loadedLength: Long = -1L,
+            val loadedMtime: Long = -1L,
+        ) : Load
         /** 文件确实不存在：第一次用，显示默认值没问题。 */
         data object Missing : Load
         /** 文件在（或应该在）但读不了：一般是缺 all-files access。 */
         data class Unreadable(val path: String, val cause: String) : Load
+
+        /**
+         * 相对磁盘上的文件是不是已经旧了，需要重读。
+         *
+         * 设置页 `onResume` 会频繁触发，而它原先每次都把整份配置读进来重新解析一遍 JSON。
+         * 改动只会改变文件大小或修改时间，拿这两样比一下就能省掉绝大多数无谓的读盘。
+         * [Unreadable] 一律判为需要重读：读不到就没法比，宁可再试一次。
+         */
+        fun needsReload(file: File?): Boolean {
+            if (file == null) return false
+            return try {
+                when (this) {
+                    is Unreadable -> true
+                    is Ok -> {
+                        val len = file.length()
+                        val mtime = file.lastModified()
+                        len != loadedLength || mtime != loadedMtime
+                    }
+                    Missing -> file.exists()
+                }
+            } catch (t: Throwable) {
+                true
+            }
+        }
     }
 
     fun load(file: File?): Load {
@@ -111,7 +154,9 @@ object ConfigBridge {
         val exists = try { file.exists() } catch (t: Throwable) { false }
         if (exists) {
             return try {
-                Load.Ok(parse(file.readText()))
+                val len = runCatching { file.length() }.getOrDefault(-1L)
+                val mtime = runCatching { file.lastModified() }.getOrDefault(-1L)
+                Load.Ok(parse(file.readText()), loadedLength = len, loadedMtime = mtime)
             } catch (t: Throwable) {
                 Log.w(TAG, "read failed: ${file.absolutePath}", t)
                 Load.Unreadable(file.absolutePath, t.toString())
@@ -179,7 +224,13 @@ object ConfigBridge {
      * 仅供消息发送热路径：直接返回进程内缓存，**绝不读盘**。
      * 缓存为 null 说明冷启动还没跑完，此时直接返回默认配置（等同 disabled）。
      */
-    fun getCachedOrDefault(): KuchiguseConfig = cached ?: KuchiguseConfig()
+    fun getCachedOrDefault(): KuchiguseConfig = cached ?: DEFAULT
+
+    /**
+     * 冷启动窗口里 [cached] 还是 null，热路径每条消息会拿一次默认配置。
+     * `KuchiguseConfig()` 每次都要重新构造 40 多个字段和两份列表，没必要做第二遍。
+     */
+    private val DEFAULT: KuchiguseConfig by lazy { KuchiguseConfig() }
 
     /** hook 侧（QQ 进程内，用户在悬浮面板改动后）写配置并同步缓存。 */
     fun writeFromHost(hostContext: Context, cfg: KuchiguseConfig): Boolean {

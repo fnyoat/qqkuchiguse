@@ -95,6 +95,9 @@ class KuchiguseModuleEntry : XposedModule() {
         if (KuchiguseCore.processName == ConfigBridge.HOST_PACKAGE) {
             hostLoader?.let { ActProxy.install(app, it) }
             hookActivityTakeover()
+            // 必须是同步的：QQ 可能正是被桌面那条 JumpActivity Intent 冷启动的，
+            // 它的 onCreate 紧跟在 Application.onCreate 后面，放后台线程会赶不上。
+            hookJumpActivityEntry()
         } else {
             Log.i(TAG, "skip ActProxy in ${KuchiguseCore.processName}")
         }
@@ -164,6 +167,42 @@ class KuchiguseModuleEntry : XposedModule() {
         } catch (t: Throwable) {
             // Do not crash the host QQ process when the hook fails.
             Log.e(TAG, "hook install failed", t)
+        }
+    }
+
+    /**
+     * 让桌面说明页能从外部把设置页拉起来。
+     *
+     * `com.tencent.mobileqq.activity.JumpActivity` 是 QQ 清单里真实存在且导出的组件，
+     * 别的 App 可以直接 `startActivity`；QQ 没在跑时这一步会顺带冷启动它。
+     * 这里 hook 它的创建入口，认出我们塞的口令后由 [ActProxy.handleJumpIntent]
+     * 在 QQ 进程内启动设置页（PM 代理只在 QQ 进程里生效）。
+     *
+     * 优先 `doOnCreate(Bundle)`（QQ 自己的入口，最早）；版本换了没有这个方法就退回
+     * 标准 `onCreate(Bundle)`，两者都只在 QQ 的主进程里装。
+     */
+    private fun hookJumpActivityEntry() {
+        val loader = hostLoader ?: return
+        try {
+            val clz = Class.forName(ConfigBridge.JUMP_ACTIVITY, false, loader)
+            val target = try {
+                clz.getDeclaredMethod("doOnCreate", Bundle::class.java)
+            } catch (t: NoSuchMethodException) {
+                clz.getDeclaredMethod("onCreate", Bundle::class.java)
+            }
+            hook(target).setExceptionMode(XposedInterface.ExceptionMode.PROTECTIVE)
+                .intercept(object : XposedInterface.Hooker {
+                    override fun intercept(chain: XposedInterface.Chain): Any? {
+                        val result = chain.proceed()
+                        (chain.thisObject as? android.app.Activity)?.let {
+                            ActProxy.handleJumpIntent(it)
+                        }
+                        return result
+                    }
+                })
+            Log.i(TAG, "JumpActivity entry hooked: ${target.name}")
+        } catch (t: Throwable) {
+            Log.w(TAG, "JumpActivity entry hook failed: ${t.message}", t)
         }
     }
 

@@ -8,7 +8,7 @@ fun gitCommitCount(): Int {
             .start()
         val out = proc.inputStream.bufferedReader().readText().trim()
         proc.waitFor()
-        out.toIntOrNull() ?: 0
+        out.toIntOrNull() ?: 1
     } catch (e: Exception) {
         0
     }
@@ -51,14 +51,17 @@ android {
         applicationId = "io.github.fnyoat.qqkuchiguse"
         minSdk = 23
         targetSdk = 35
-        versionCode = gitCommitCount()
+        // versionCode 取「主版本 × 10000 + 提交数」。提交数单独用不行：历史压缩后它会变小，
+        // 已装的包就升不上去了（Android 拒绝降级）；而且提交数增长会和老版 2.x 撞号。
+        // 用主版本占高位，2.0 这条线永远排在 1.x 之后。
+        versionCode = 2 * 10000 + gitCommitCount().coerceAtLeast(1)
         // versionName 必须保持干净（只含数字和点），不能带空格、括号或分支名。
         // LSPosed 模块索引（Xposed-Modules-Repo）会用清单里的 versionCode-versionName
         // 拼出对外的 release tag，形如 100-1.0；任何额外字符都会让它建不出 tag，
         // 表现为 release 被 bot 反复打成 draft。
         // 想追溯构建来源，gitBranch() / gitCommitCount() 保留在下面供 BuildConfig 调试用。
         // About 面板会把 versionName 和 versionCode 一起显示出来。
-        versionName = "1.0"
+        versionName = "2.0"
     }
 
     // BuildConfig 里要带 versionName：关于页在 QQ 进程里读不到模块的 PackageInfo

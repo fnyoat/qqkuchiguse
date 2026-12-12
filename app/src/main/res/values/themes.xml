@@ -1,6 +1,12 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
+    <!--
+      Material You（M3）外观基础主题。
+      模块的页面全部由代码绘制（见 ui/M3.kt），不依赖任何主题里的 color/Control 属性：
+      设置页跑在 QQ 进程里，取到的是宿主的主题，模块的 style 未必生效。这里只定窗口底色、
+      状态栏颜色和深浅图标，用 @color 兜底即可（Android 12+ 还会被 applySystemBars 覆盖）。
+    -->
     <style name="Theme.Kuchiguse" parent="android:Theme.Material.Light.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorAccent">@color/accent</item>

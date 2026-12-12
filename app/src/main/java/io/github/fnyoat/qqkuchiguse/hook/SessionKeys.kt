@@ -12,9 +12,11 @@ import io.github.fnyoat.qqkuchiguse.config.KuchiguseConfig
 object SessionKeys {
     private val UID_PREFIX = "u_"
 
-    private var lastIn: KuchiguseConfig? = null
-    private var lastGeneration = -1L
-    private var lastOut: KuchiguseConfig? = null
+    /**
+     * 最近一次迁移结果。用原子引用做无锁快路径：`applyToSendMsgArgs` 和 `processText`
+     * 每条消息都要调 [effective]，同步块在这里是白白串行化。
+     */
+    private val last = java.util.concurrent.atomic.AtomicReference<Triple<KuchiguseConfig, Long, KuchiguseConfig>?>(null)
 
     /**
      * 判定/显示用的配置。行为和传进来的完全一样，只是老条目被换成了号码。
@@ -22,15 +24,18 @@ object SessionKeys {
      * 这个结果只用来判定，**不直接写盘**；用户下一次从面板或名单页改动配置时，
      * 迁移后的值会跟着写回去，迁移就自然完成了。
      */
-    @Synchronized
     fun effective(cfg: KuchiguseConfig): KuchiguseConfig {
-        if (!hasLegacyEntries(cfg)) return cfg
+        val hit = last.get()
+        if (hit != null && hit.first === cfg && hit.second == UinLookup.generation.get()) return hit.third
+        if (!hasLegacyEntries(cfg)) {
+            // 没有老条目：结果就是自己，记下来，下次连遍历四份名单都省了。
+            val generation = UinLookup.generation.get()
+            last.set(Triple(cfg, generation, cfg))
+            return cfg
+        }
         val generation = UinLookup.generation.get()
-        if (cfg === lastIn && generation == lastGeneration) return lastOut!!
         val migrated = migrate(cfg)
-        lastIn = cfg
-        lastGeneration = generation
-        lastOut = migrated
+        last.set(Triple(cfg, generation, migrated))
         return migrated
     }
 

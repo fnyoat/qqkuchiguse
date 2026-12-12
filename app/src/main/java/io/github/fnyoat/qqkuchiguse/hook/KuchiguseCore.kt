@@ -37,6 +37,9 @@ object KuchiguseCore {
     private val FACE_NAME_NAMES = listOf("FaceName", "faceName")
     private val CONTENT_NAMES = listOf("Content", "content")
 
+    /** @ 元素里取名字的候选方法名。 */
+    private val AT_NAME_GETTERS = listOf("getAtName", "atName", "getUidName", "uidName")
+
     /** 宿主 Application 引用，Application.onCreate 时缓存，避免每条消息都反射一次。 */
     @Volatile
     var hostApp: Application? = null
@@ -89,22 +92,31 @@ object KuchiguseCore {
         if (!config.enabled) return
         val isGroup = isGroupChat(contact)
         val key = sessionKeyIfNeeded(config, contact)
-        if (!config.enabledForSession(key, isGroup)) return
+        val inScope = config.enabledForSession(key, isGroup)
+        // 文本和外显各自受不受作用域限制。图片描述开了「无视作用域」后，外显不受名单约束。
+        val textBlocked = !inScope
+        val imageBlocked = !inScope && !config.imageDescIgnoreScope
+        if (textBlocked && imageBlocked) return
+        // @ 命令消息整条不碰：正文里可能没有「@名字」（@ 是独立元素），所以把 at 名字拼回来判一次。
+        // 宁可这条什么都不加，也不能把命令改坏。
+        if (config.commandIgnore && KuchiguseEngine.looksLikeCommand(commandCheckText(msgElements))) return
         // 图片外显整块都没开时，applyImageDesc 每个元素都要反射找 pic/face/bubble 子元素、
         // 再读字段，最后却一个字段也不会写。四类全都禁掉就整段跳过，省掉这些纯白跑的反射。
         val anyCaption = CaptionKind.entries.any { config.captionEnabled(it) }
         // 「整条消息只抽一次底句」：同一条消息里同类型共用一次抽签结果，所以缓存建在消息这一层。
         val baseCache = if (anyCaption) HashMap<CaptionKind, String?>() else null
         for (element in msgElements) {
-            val textElement = reflectGetTextElement(element)
-            if (textElement != null) {
-                val content = reflectGetContent(textElement)
-                if (!content.isNullOrEmpty()) {
-                    val newContent = KuchiguseEngine.process(content, config)
-                    if (newContent != null) reflectSetContent(textElement, newContent)
+            if (!textBlocked) {
+                val textElement = reflectGetTextElement(element)
+                if (textElement != null) {
+                    val content = reflectGetContent(textElement)
+                    if (!content.isNullOrEmpty()) {
+                        val newContent = KuchiguseEngine.process(content, config, statsContext = app())
+                        if (newContent != null) reflectSetContent(textElement, newContent)
+                    }
                 }
             }
-            if (baseCache != null) applyImageDesc(element, config, baseCache)
+            if (baseCache != null && !imageBlocked) applyImageDesc(element, config, baseCache)
         }
     }
 
@@ -159,10 +171,13 @@ object KuchiguseCore {
                 add("content")
             }
         }
-        if (hits.isEmpty()) {
-            Log.d(TAG, "image desc: nothing written on ${element.javaClass.simpleName}")
-        } else {
-            Log.d(TAG, "image desc -> ${hits.joinToString()}")
+        // 字符串先拼好再交给 Log.d 是白费：Log.d 内部才判是否输出。这里先问级别。
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            if (hits.isEmpty()) {
+                Log.d(TAG, "image desc: nothing written on ${element.javaClass.simpleName}")
+            } else {
+                Log.d(TAG, "image desc -> ${hits.joinToString()}")
+            }
         }
     }
 
@@ -199,17 +214,16 @@ object KuchiguseCore {
             ?: qqBase
         val desc = KuchiguseEngine.imageCaption(config, kind, base, origin)
         if (desc == null) {
-            Log.d(TAG, "desc[$kind] origin='$origin' base='$base' -> skipped")
+            if (Log.isLoggable(TAG, Log.DEBUG)) Log.d(TAG, "desc[$kind] origin='$origin' base='$base' -> skipped")
             return false
         }
         val written = runCatching { write(target, desc) }.getOrDefault(false)
-        Log.d(
-            TAG,
-            "desc[$kind] origin='$origin' base='$base' -> " +
-                "${if (written) "wrote" else "WRITE FAILED"} '$desc'",
-        )
-        if (written) {
-            Log.d(TAG, "desc[$kind] took '$desc'")
+        if (Log.isLoggable(TAG, Log.DEBUG)) {
+            Log.d(
+                TAG,
+                "desc[$kind] origin='$origin' base='$base' -> " +
+                    "${if (written) "wrote" else "WRITE FAILED"} '$desc'",
+            )
         }
         return written
     }
@@ -533,7 +547,72 @@ object KuchiguseCore {
     private val noFieldKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
 
     /**
-     * 取消息元素对象。
+     * 无参方法查找的结果，键是 `类名#方法名`。和 [fieldCache] 同一个道理：每条图片消息
+     * 要问 `getPicElement` / `getTextElement` / `getSummary` 十来次，原来每次都沿继承链
+     * 重扫 `declaredMethods`（这个属性本身就会克隆一整个数组）。
+     */
+    private val methodCache = java.util.concurrent.ConcurrentHashMap<String, Method>()
+
+    /** 确认不存在的 `类名#方法名`（无参）组合。 */
+    private val noMethodKeys = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
+
+    /** at 元素类 → 取名字的方法；确认取不到名字的类进 [noAtNameClasses]。 */
+    private val atNameGetters = java.util.concurrent.ConcurrentHashMap<Class<*>, Method>()
+    private val noAtNameClasses = java.util.concurrent.ConcurrentHashMap.newKeySet<Class<*>>()
+
+    /** QQ 的 @ 在消息里是独立的 at 元素，正文里可能拿不到「@名字」，命令判定要把名字补回来。 */
+    private fun commandCheckText(elements: List<*>): String {
+        val sb = StringBuilder()
+        for (element in elements) {
+            val at = reflectGetAtName(element)
+            if (at != null) {
+                sb.append('@').append(at).append(' ')
+                continue
+            }
+            val textElement = reflectGetTextElement(element) ?: continue
+            val content = reflectGetContent(textElement)
+            if (!content.isNullOrEmpty()) sb.append(content)
+        }
+        return sb.toString()
+    }
+
+    /**
+     * 沿继承链找 at 元素里的名字；类的简单名里带 "At" 才试，别的元素直接跳过。
+     *
+     * 找到的方法和「这个类没有」的结论都按类缓存：每条带 @ 的消息都会问一次，原来每个
+     * 元素都要 8 层 × 4 个名字的 `getDeclaredMethod`，每次未命中还会抛一个异常。
+     */
+    private fun reflectGetAtName(element: Any?): String? {
+        if (element == null) return null
+        val cls = element.javaClass
+        if (!cls.simpleName.contains("At", ignoreCase = true)) return null
+        atNameGetters[cls]?.let { m ->
+            return runCatching { m.invoke(element) }.getOrNull() as? String
+        }
+        if (cls in noAtNameClasses) return null
+        var c: Class<*>? = cls
+        var depth = 0
+        while (c != null && c != Any::class.java && depth < 8) {
+            val cur = c
+            for (name in AT_NAME_GETTERS) {
+                val m = methodCache[cur.name + '#' + name]
+                    ?: runCatching { cur.getDeclaredMethod(name) }.getOrNull()
+                    ?: continue
+                runCatching { m.isAccessible = true }
+                val v = runCatching { m.invoke(element) }.getOrNull() as? String
+                if (!v.isNullOrEmpty()) {
+                    atNameGetters[cls] = m
+                    return v
+                }
+            }
+            c = cur.superclass
+            depth++
+        }
+        noAtNameClasses.add(cls)
+        return null
+    }
+
+    /** 消息元素对象。
      *
      * `getMethod` 只找 public 方法，QQ 哪个版本把它收成包内可见，这个功能就会**静默**
      * 失效（返回 null，什么都不改，用户只看到口癖没了）。所以按整条继承链找 declared
@@ -546,7 +625,10 @@ object KuchiguseCore {
         val cls = element.javaClass
         if (cls in noTextElementClasses) return null
         textElementMethod?.let { m ->
-            runCatching { return m.invoke(element) }
+            // 只对这个方法声明的类及其子类直接调；别的类（图片/表情）必抛异常，没必要试。
+            if (m.declaringClass.isAssignableFrom(cls)) {
+                runCatching { return m.invoke(element) }
+            }
         }
         val found = findHierarchyMethod(cls, "getTextElement")
             ?: findHierarchyMethod(cls, "textElement")
@@ -560,19 +642,28 @@ object KuchiguseCore {
         return runCatching { found.invoke(element) }.getOrNull()
     }
 
-    /** 沿继承链找一个无参、同名（忽略大小写）的方法；重载按第一个命中算。 */
+    /** 沿继承链找一个无参、同名（忽略大小写）的方法；重载按第一个命中算。命中/未命中都缓存。 */
     private fun findHierarchyMethod(cls: Class<*>, name: String): Method? {
+        val key = cls.name + '#' + name
+        methodCache[key]?.let { return it }
+        if (key in noMethodKeys) return null
         var c: Class<*>? = cls
         var n = 0
         while (c != null && c != Any::class.java && n < 8) {
             // 先比 parameterCount 再比名字：parameterTypes 每次访问都要克隆一份数组，拿它当谓词
             // 等于给链上每个方法都白克隆一次；parameterCount 只是读一个数，便宜得多。
-            c.declaredMethods.firstOrNull { m ->
+            val found = c.declaredMethods.firstOrNull { m ->
                 m.parameterCount == 0 && m.name.equals(name, ignoreCase = true)
-            }?.let { return it }
+            }
+            if (found != null) {
+                runCatching { found.isAccessible = true }
+                methodCache[key] = found
+                return found
+            }
             c = c.superclass
             n++
         }
+        noMethodKeys.add(key)
         return null
     }
 

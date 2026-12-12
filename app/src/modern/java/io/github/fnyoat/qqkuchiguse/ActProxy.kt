@@ -56,11 +56,45 @@ object ActProxy {
     @Volatile
     private var installed = false
 
+    /** 上一次受理 JumpActivity 请求的时间，用来挡住 Activity 重建造成的重复打开。 */
+    @Volatile
+    private var lastJumpAt = 0L
+
     // 名单页也走代理：设置页里那个入口是 Intent(QQ 包, 我们的类名) 起的，
     // 组件落在 QQ 名下，QQ 的 PackageManager 里没有这条记录，不代理就是
     // ActivityNotFoundException（logcat: Unable to find explicit activity class）。
     fun isProxyActivity(className: String?): Boolean =
         className == SETTINGS_ACTIVITY || className == LISTS_ACTIVITY
+
+    /**
+     * 处理从模块进程发来的 JumpActivity 请求。
+     *
+     * 桌面页把 `Intent(ACTION_VIEW)` 指向 QQ 自己的 `JumpActivity` 并塞一个口令；这里在
+     * QQ 进程里认出这个口令，直接用壳替换那套机制把 [SETTINGS_ACTIVITY] 拉起来。
+     *
+     * @return 是否消费了这条 Intent（调用方据此决定要不要做别的）
+     */
+    fun handleJumpIntent(activity: android.app.Activity): Boolean {
+        val intent = activity.intent ?: return false
+        if (intent.getStringExtra(ConfigBridge.JUMP_EXTRA_CMD) != ConfigBridge.JUMP_CMD_OPEN_SETTINGS) {
+            return false
+        }
+        // 消费掉口令：Activity 因旋转/重建再走一次 doOnCreate 时不该再开一页。
+        intent.removeExtra(ConfigBridge.JUMP_EXTRA_CMD)
+        val now = android.os.SystemClock.elapsedRealtime()
+        synchronized(this) {
+            if (now - lastJumpAt < 1000L) return true
+            lastJumpAt = now
+        }
+        return try {
+            activity.startActivity(Intent().setClassName(activity, SETTINGS_ACTIVITY))
+            Log.i(TAG, "jump: SettingsActivity requested")
+            true
+        } catch (t: Throwable) {
+            Log.w(TAG, "jump: launch failed", t)
+            false
+        }
+    }
 
     /**
      * 替换 QQ 进程的 `PackageManager`，只应生效一次。
@@ -586,11 +620,12 @@ object ActProxy {
 
     /** QQ 里真实存在、且不需要参数就能启动的 Activity，仅作为 system_server 的目标。 */
     private const val STUB_ACTIVITY = "com.tencent.mobileqq.activity.photo.CameraPreviewActivity"
-    private const val MODULE_PKG = "io.github.fnyoat.qqkuchiguse"
+    private val MODULE_PKG = ConfigBridge.MODULE_PACKAGE
     private val APK_IN_PATH = Regex("(/[^\\s\\[\\]]*\\.apk)")
 
     private const val EXTRA_REAL_INTENT = "io.github.fnyoat.qqkuchiguse.ActProxy.REAL_INTENT"
 
+    /** PM 代理的 handler：只把「QQ 包名下、类名是我们的」Activity 查询换成造出来的壳。 */
     private class PackageManagerInvocationHandler(
         private val target: Any,
         private val app: Application,

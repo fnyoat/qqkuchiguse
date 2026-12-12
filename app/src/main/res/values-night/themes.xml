@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
 
+    <!-- 深色模式的窗口底色；其余由 applySystemBars / ui/M3.kt 在运行时决定。 -->
     <style name="Theme.Kuchiguse" parent="android:Theme.Material.NoActionBar">
         <item name="android:windowBackground">@color/bg</item>
         <item name="android:colorAccent">@color/accent</item>

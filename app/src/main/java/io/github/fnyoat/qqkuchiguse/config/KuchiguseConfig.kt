@@ -142,6 +142,12 @@ data class KuchiguseConfig(
      */
     val botChinesePeriod: Boolean = false,
     /**
+     * 「人机」末尾补的那个标点，默认中文句号「。」，可改成任意字符/串（比如「～」）。
+     *
+     * 只在 [botChinesePeriod] 打开时生效。留空就退回「。」。不必是一个字，可以是「～！」这种。
+     */
+    val botPeriod: String = "。",
+    /**
      * 「下一行算句尾」：多行消息里每个换行都算一句的结束，于是每行末尾都补中文句号。
      *
      * 只管句尾补号这一件事，别的切分照旧：行内的逗号、括号、句号仍然切分，每一半仍然
@@ -161,6 +167,14 @@ data class KuchiguseConfig(
     val affixTailTilde: Boolean = false,
     val replacements: List<Replacement> = listOf(Replacement("怎么", "怎喵")),
     val ignoreUrl: Boolean = true,
+    /**
+     * IPv4 是否算「链接/受保护片段」，从 [ignoreUrl] 拆出来的独立开关。
+     *
+     * 开：`192.168.1.1`、`10.0.0.1` 这类四段纯数字 IP 会被当作受保护片段，句子里只剩它就不加口癖。
+     * 关：四段数字不再被认成 IP（避免 `2024.12.8.1`、`3.14.15.9` 这类「版本号/数字串」被整句跳过），
+     *      但仍保留 `http(s)://`、`ftp://`、`www.`、裸域名 这些真正的链接保护。
+     */
+    val ignoreIpv4: Boolean = true,
     val ignoreEmoji: Boolean = true,
     val ignoreRandomLike: Boolean = true,
     /**
@@ -169,7 +183,7 @@ data class KuchiguseConfig(
      * 只影响显示，不影响判定：[FloatController] 里 key 照常算、照常开关会话，
      * 只是标题不把它拼上去。所以名单里写的还是号码，两边判定不会错配。
      */
-    val hideSessionNumber: Boolean = false,
+    val hideSessionNumber: Boolean = true,
     /** 长度门槛：达到该字符数的句子必定处理；更短按 [lengthGradient] 缩放概率。0 = 关闭。 */
     val maxLength: Int = 5,
     /** 长度梯度：>1 更陡（短句概率更低），<1 更平缓。 */
@@ -183,12 +197,47 @@ data class KuchiguseConfig(
     /** 对仗强制：工整对仗句必定加后缀，忽略上述门控。 */
     val antithesisEnabled: Boolean = false,
     val blockKeywords: List<String> = emptyList(),
+    /**
+     * 强忽略（整句开关）：打开后**只有带中文的句子**才处理，纯英文/纯数字/混排无中文的句子一律不加口癖。
+     *
+     * 这是比 [blockKeywords] 更粗的一道闸：适合只想让它改中文消息、别碰英文/代码/数字的用户。
+     */
+    val strongIgnoreChineseOnly: Boolean = false,
+    /**
+     * 后缀禁用关键词：命中任一条的**句子结尾**，只禁止给它加**后缀**（前缀照加）。
+     *
+     * 和 [blockKeywords]（整句都不碰）不同，这里只拦后缀：比如「…停止」结尾的句子不再接「喵」，
+     * 但句首想加的前缀照常。判定作用在去掉句尾标点/emoji 后的正文上。
+     */
+    val suffixBlockKeywords: List<String> = emptyList(),
+    /**
+     * @/忽略：行首 `@某人/命令`（`@/help` 也算），或消息只剩 `@某人 /`，视为命令，**整条消息不处理**。
+     *
+     * 默认开。只认这几种写法，句中别的 @ 照常。
+     */
+    val commandIgnore: Boolean = true,
+    /**
+     * 图片与表情描述修改**无视作用域**：打开后，图片/表情外显的口癖不受会话白/黑名单影响。
+     *
+     * 默认关：外显和正文走同一套会话作用域。打开则不管当前会话是否在名单里，图片描述照改。
+     */
+    val imageDescIgnoreScope: Boolean = false,
+    /** 统计开关：记录并展示发送消息/添加前后缀/替换的次数与日历。 */
+    val statisticsEnabled: Boolean = true,
+    /** 时段频率统计开关：关闭后完全不记录/显示时段分布和每日频率图。默认开。 */
+    val statsHourlyEnabled: Boolean = true,
     /** 悬浮球开关。 */
     val floatEnabled: Boolean = true,
     /** 悬浮球大小。 */
     val floatSizeDp: Int = 20,
     /** 悬浮球不透明度。 */
     val floatAlpha: Float = 0.5f,
+    /**
+     * 主题种子色（ARGB）。整套 M3 色位从它派生：色相/彩度沿用种子，明度按深浅主题固定。
+     *
+     * 默认偏粉。0 表示用内置默认色。
+     */
+    val themeColor: Int = 0,
     /**
      * 单聊这一类当前**生效**的是哪一份名单。另一份完全不参与判定。
      *
@@ -408,10 +457,12 @@ data class KuchiguseConfig(
                 },
             )
             .put("botChinesePeriod", botChinesePeriod)
+            .put("botPeriod", botPeriod)
             .put("lineEndsSentence", lineEndsSentence)
             .put("affixTailTilde", affixTailTilde)
             .put("replacements", replacementsArr)
             .put("ignoreUrl", ignoreUrl)
+            .put("ignoreIpv4", ignoreIpv4)
             .put("ignoreEmoji", ignoreEmoji)
             .put("ignoreRandom", ignoreRandomLike)
             .put("hideSessionNumber", hideSessionNumber)
@@ -422,9 +473,16 @@ data class KuchiguseConfig(
             .put("lengthAutoAdjustPool", lengthAutoAdjustPool)
             .put("antithesis", antithesisEnabled)
             .put("blocks", blocksArr)
+            .put("strongIgnoreChineseOnly", strongIgnoreChineseOnly)
+            .put("suffixBlockKeywords", JSONArray().apply { suffixBlockKeywords.forEach { put(it) } })
+            .put("commandIgnore", commandIgnore)
+            .put("imageDescIgnoreScope", imageDescIgnoreScope)
+            .put("statisticsEnabled", statisticsEnabled)
+            .put("statsHourlyEnabled", statsHourlyEnabled)
             .put("floatEnabled", floatEnabled)
             .put("floatSizeDp", floatSizeDp)
             .put("floatAlpha", floatAlpha)
+            .put("themeColor", themeColor)
             .put("singleListMode", if (singleListMode == ListMode.WHITELIST) "whitelist" else "blacklist")
             .put("groupListMode", if (groupListMode == ListMode.WHITELIST) "whitelist" else "blacklist")
             .put("singleWhitelist", sessionsArr(singleWhitelist))
@@ -573,10 +631,12 @@ data class KuchiguseConfig(
                     imageDescAffixes = (parsedPublicAffixes + kindsRead.publicAffixes).distinct(),
                     imageDescKinds = kindsRead.kinds,
                     botChinesePeriod = o.optBoolean("botChinesePeriod", false),
+                    botPeriod = o.optString("botPeriod", "。").ifBlank { "。" },
                     lineEndsSentence = o.optBoolean("lineEndsSentence", false),
                     affixTailTilde = o.optBoolean("affixTailTilde", false),
                     replacements = replacements,
                     ignoreUrl = o.optBoolean("ignoreUrl", true),
+                    ignoreIpv4 = o.optBoolean("ignoreIpv4", true),
                     ignoreEmoji = o.optBoolean("ignoreEmoji", true),
                     ignoreRandomLike = o.optBoolean("ignoreRandom", true),
                     hideSessionNumber = o.optBoolean("hideSessionNumber", false),
@@ -587,9 +647,16 @@ data class KuchiguseConfig(
                     lengthAutoAdjustPool = o.optBoolean("lengthAutoAdjustPool", false),
                     antithesisEnabled = o.optBoolean("antithesis", false),
                     blockKeywords = parseArray("blocks"),
+                    strongIgnoreChineseOnly = o.optBoolean("strongIgnoreChineseOnly", false),
+                    suffixBlockKeywords = parseArray("suffixBlockKeywords"),
+                    commandIgnore = o.optBoolean("commandIgnore", true),
+                    imageDescIgnoreScope = o.optBoolean("imageDescIgnoreScope", false),
+                    statisticsEnabled = o.optBoolean("statisticsEnabled", true),
+                    statsHourlyEnabled = o.optBoolean("statsHourlyEnabled", true),
                     floatEnabled = o.optBoolean("floatEnabled", true),
                     floatSizeDp = o.optInt("floatSizeDp", 20),
                     floatAlpha = o.optDouble("floatAlpha", 0.5).toFloat(),
+                    themeColor = o.optInt("themeColor", 0),
                     singleListMode = singleMode,
                     groupListMode = groupMode,
                     singleWhitelist = parseSet("singleWhitelist"),
