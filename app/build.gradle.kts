@@ -126,6 +126,18 @@ android {
         }
     }
 
+    /**
+     * 打包时剔掉用不到的东西。
+     *
+     * `kotlin/` 目录下那批 `.kotlin_builtins` 是 Kotlin 插件塞进 APK 的编译器内置定义
+     * （约 12 KB，压缩后约 10 KB），只给反射工具和 IDE 看，运行时一个字节都不会被加载。
+     */
+    packaging.resources.excludes += setOf(
+        "kotlin/**",
+        "**/*.kotlin_builtins",
+        "kotlin-tooling-metadata.json",
+    )
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_11
         targetCompatibility = JavaVersion.VERSION_11
